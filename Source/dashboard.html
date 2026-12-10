@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="local-token" content="__TOKEN__" />
+    <title>Sales Quantum V2</title>
+    <!-- Styles from your edited dashboard. -->
+    <link rel="stylesheet" href="/dashboard.css" />
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Sales Quantum V2</h1>
+        <p>Pengolahan sales · Matching outlet · Laporan harian</p>
+      </div>
+      <div class="badge">
+        <button class="quiet" onclick="openOutput()">
+          Buka folder hasil ↗
+        </button>
+        <button
+          id="closeApplication"
+          class="quiet"
+          onclick="closeApplication()"
+        >
+          Tutup aplikasi
+        </button>
+        <a
+          class="quiet history-link"
+          href="/history"
+          target="_blank"
+          rel="noopener"
+          >History / log ↗</a
+        >
+      </div>
+    </header>
+    <main>
+      <div id="error" class="error"></div>
+      <div class="grid">
+        <section class="card">
+          <div class="eyebrow">Periode & tujuan</div>
+          <h2>Siapkan laporan</h2>
+          <div class="fields">
+            <div class="field-grow">
+              <label for="month">Bulan</label
+              ><select id="month"></select>
+            </div>
+            <div class="field-grow">
+              <label for="year">Tahun</label
+              ><input id="year" type="number" min="1900" max="9999" />
+            </div>
+          </div>
+          <label for="folder">Folder hasil</label
+          ><input id="folder" placeholder="C:\SALES\QuantumSalesV2\Output" />
+          <p class="muted report-caption-spacing">
+            Laporan akhir: <strong>REPORT_HARIAN_QL.xlsx</strong>
+          </p>
+          <label for="distributorCsv">CSV asli distributor</label>
+          <input
+            id="distributorCsv"
+            type="file"
+            accept=".csv,text/csv"
+            onchange="resetCsvPreview()"
+          />
+          <div class="actions">
+            <button
+              id="previewCsv"
+              class="secondary"
+              onclick="previewDistributorCsv()"
+            >
+              Upload &amp; periksa CSV
+            </button>
+            <button id="publishCsv" disabled onclick="publishDistributorCsv()">
+              Gunakan data CSV
+            </button>
+          </div>
+          <p id="csvSummary" class="notice" role="status">
+            Pilih ekspor CSV lengkap dengan header dan baris total. Impor
+            mengganti data bulan yang tercantum dalam file; bulan lain tetap
+            tersimpan.
+          </p>
+          <button id="run" class="run" onclick="runWorkflow()">
+            Jalankan seluruh proses
+          </button>
+          <div class="notice">
+            Pilihan outlet dilakukan manual. Proses berhenti saat ada outlet
+            yang perlu dipilih, lalu dilanjutkan setelah pilihan disimpan.
+          </div>
+        </section>
+        <section class="card">
+          <div class="eyebrow">Progres & pemeriksaan</div>
+          <div class="statusline">
+            <div id="phase" class="status">Membuka database…</div>
+            <p id="detail">Menyiapkan ruang kerja.</p>
+          </div>
+          <div class="progress"><div id="bar" class="bar"></div></div>
+          <div class="metricrow">
+            <div class="metric">
+              <strong id="apl">—</strong><span>Baris APL</span>
+            </div>
+            <div class="metric">
+              <strong id="sales">—</strong><span>Baris sales</span>
+            </div>
+            <div class="metric">
+              <strong id="report">—</strong><span>Baris laporan</span>
+            </div>
+          </div>
+          <div class="stages">
+            <span id="stage1">1 · APL</span><span id="stage2">2 · Outlet</span
+            ><span id="stage3">3 · Sales</span
+            ><span id="stage4">4 · Laporan</span
+            ><span id="stage5">5 · MKTQL</span><span id="stage6">6 · ERP</span>
+          </div>
+          <p class="muted stage-note-spacing">_</p>
+        </section>
+      </div>
+      <section id="tenderReview" class="card matching initially-hidden">
+        <div class="eyebrow">Keputusan TENDER</div>
+        <h2>Apakah penjualan ini TENDER?</h2>
+        <p>
+          Jumlah terjual per faktur + produk lebih dari 10.000. Pilih Ya atau
+          Tidak, lalu lanjutkan proses.
+        </p>
+        <div id="tenderRows"></div>
+      </section>
+      <section id="matching" class="card matching">
+        <div class="eyebrow">Pilihan manual diperlukan</div>
+        <h2 id="matchTitle">Cocokkan outlet</h2>
+        <p id="matchHint">
+          Pilih baris sumber, cari kandidat, lalu simpan pilihan Anda.
+        </p>
+        <div class="matchgrid matching-grid-spacing">
+          <div>
+            <label>Data sumber yang belum cocok</label>
+            <div id="queue" class="scroll"></div>
+            <div id="sourceInfo" class="selectedinfo">
+              Belum ada baris dipilih.
+            </div>
+          </div>
+          <div>
+            <label id="candidateLabel">Cari outlet yang sesuai</label>
+            <div class="search">
+              <input
+                id="search"
+                placeholder="Ketik sebagian nama…"
+                onkeydown="if (event.key === 'Enter') searchCandidates();"
+              /><button class="secondary" onclick="searchCandidates()">
+                Cari
+              </button>
+            </div>
+            <div id="candidates" class="scroll">
+              <div class="item">Pilih baris sumber terlebih dahulu.</div>
+            </div>
+            <div class="actions">
+              <button id="saveMatch" disabled onclick="saveMatch()">
+                Simpan pilihan</button
+              ><button
+                id="newOutlet"
+                class="secondary"
+                disabled
+                onclick="createOutlet()"
+              >
+                Buat outlet baru
+              </button>
+            </div>
+            <p class="muted matching-help-spacing">
+              Kandidat tidak dipilih otomatis. Pastikan nama, alamat, dan
+              perusahaan sesuai.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Manual TP correction is available after a report has finished. -->
+      <section id="tpAssignment" class="card tp-assignment">
+        <div class="eyebrow">Outlet Blanks</div>
+        <p>
+          Cari Blank Outlet, pilih outlet, lalu pilih TP secara manual. Semua
+          baris outlet tersebut yang belum memiliki TP pada periode laporan ini
+          akan diisi beserta rantai strukturnya.
+        </p>
+        <p class="muted">
+          Mapping Outlet → TP berlaku untuk semua periode. Bulan/tahun hanya
+          membatasi daftar sales yang diperiksa; Panel tetap per faktur/periode.
+        </p>
+        <div class="actions">
+          <button id="loadTp" class="secondary" onclick="refreshMissingTP()">
+            Cari baris Outlet Blanks
+          </button>
+          <button id="regenerateReports" onclick="regenerateReports()">
+            Buat ulang laporan
+          </button>
+        </div>
+        <p id="tpStatus" class="notice" role="status">
+          Pilih bulan dan tahun, lalu cari TP yang belum terisi pada laporan
+          tersimpan.
+        </p>
+        <div class="matchgrid matching-grid-spacing">
+          <div>
+            <label for="tpSourceSearch">Cari outlet</label>
+            <input
+              id="tpSourceSearch"
+              oninput="renderMissingTP()"
+              placeholder="Nama, kode outlet, atau alamat…"
+            />
+            <div id="tpQueue" class="scroll">
+              <div class="item">Klik Cari Blank TP.</div>
+            </div>
+          </div>
+          <div>
+            <label for="tpSearch">Cari TP atau wilayah</label>
+            <div class="search">
+              <input
+                id="tpSearch"
+                placeholder="Nama TP, TPID, atau wilayah…"
+                onkeydown="if (event.key === 'Enter') searchTP();"
+              />
+              <button class="secondary" onclick="searchTP()">Cari TP</button>
+            </div>
+            <div id="tpCandidates" class="scroll">
+              <div class="item">Pilih outlet terlebih dahulu.</div>
+            </div>
+            <div id="tpHierarchy" class="selectedinfo">
+              Rantai struktur akan ditampilkan sebelum disimpan.
+            </div>
+            <button id="saveTP" disabled onclick="saveTPAssignment()">
+              Simpan TP &amp; rantai struktur
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel is separate from Outlet Blanks; your existing edits remain intact. -->
+      <section class="card tp-assignment" id="salesPanel">
+        <div class="eyebrow">Panel · Sharing Sales</div>
+        <h2>Alokasi sales ke beberapa TP</h2>
+        <p>
+          Cari outlet, faktur, atau TP. Pilih produk, lalu ubah TP atau bagi
+          quantity. Total quantity harus sama dengan aslinya. Nilai penjualan
+          dibagi proporsional.
+        </p>
+        <div class="search">
+          <select id="panelField" aria-label="Jenis pencarian Panel">
+            <option value="outlet">Outlet</option>
+            <option value="invoice">Nomor faktur</option>
+            <option value="tp">TP</option>
+          </select>
+          <input
+            id="panelSearch"
+            aria-label="Cari sales Panel"
+            placeholder="Nama atau nomor…"
+            onkeydown="if (event.key === 'Enter') searchPanelSales();"
+          />
+          <button class="secondary" onclick="searchPanelSales()">
+            Cari sales
+          </button>
+        </div>
+        <div class="matchgrid matching-grid-spacing">
+          <div id="panelResults" class="scroll">
+            Hasil pencarian menampilkan produk dan quantity asli.
+          </div>
+          <div>
+            <p id="panelSelected" class="selectedinfo">
+              Pilih produk terlebih dahulu.
+            </p>
+            <div id="panelShares"></div>
+            <button class="secondary" onclick="addPanelShare()">
+              Tambah TP
+            </button>
+            <p id="panelBalance" role="status"></p>
+            <div class="actions">
+              <button id="savePanel" disabled onclick="savePanelSales(false)">
+                Simpan alokasi produk
+              </button>
+              <button
+                id="savePanelInvoice"
+                disabled
+                class="secondary"
+                onclick="savePanelSales(true)"
+              >
+                Override seluruh faktur ke TP ini
+              </button>
+            </div>
+            <p id="panelStatus" role="status">
+              Override faktur: pilih satu TP dengan seluruh quantity produk.
+              Sharing beberapa TP dilakukan per produk.
+            </p>
+            <button class="secondary" onclick="regenerateReports()">
+              Buat ulang laporan
+            </button>
+          </div>
+        </div>
+      </section>
+      <!-- Global outlet ownership is separate from invoice Panel allocations. -->
+      <section id="outletTpCard" class="card tp-assignment">
+        <div class="eyebrow">Assignment outlet</div>
+        <h2>Edit TP untuk outlet</h2>
+        <p>
+          Cari outlet, pilih divisi, lalu pilih TP atau kosongkan TP. Assignment
+          berlaku lintas bulan. Buat ulang laporan untuk menerapkan perubahan
+          pada bulan yang dipilih; alokasi Panel tetap berlaku.
+        </p>
+        <div class="search matching-grid-spacing">
+          <select id="outletTpCompany" aria-label="Perusahaan outlet">
+            <option value="">Semua perusahaan</option>
+          </select>
+          <input
+            id="outletTpSearch"
+            placeholder="Nama outlet, ID, alamat, atau TP…"
+            aria-label="Cari assignment outlet"
+            onkeydown="if (event.key === 'Enter') searchOutletTpAssignments();"
+          />
+          <button class="secondary" onclick="searchOutletTpAssignments()">
+            Cari outlet
+          </button>
+        </div>
+        <label class="outlet-tp-filter">
+          <input id="outletTpUnassigned" type="checkbox" />
+          Hanya outlet dengan TP kosong atau belum memiliki assignment
+        </label>
+        <div class="matchgrid matching-grid-spacing">
+          <div>
+            <p id="outletTpResultCount"></p>
+            <div id="outletTpResults" class="scroll">
+              Klik Cari outlet untuk memuat data bersama.
+            </div>
+          </div>
+          <div>
+            <p id="outletTpSelected" class="selectedinfo">
+              Pilih outlet terlebih dahulu.
+            </p>
+            <fieldset id="outletTpFields" disabled>
+              <label for="outletTpDivision">Divisi</label>
+              <select
+                id="outletTpDivision"
+                onchange="showOutletTpDivision()"
+              ></select>
+              <p id="outletTpCurrent" class="selectedinfo"></p>
+              <label for="outletTpPerson">TP baru · boleh kosong</label>
+              <input
+                id="outletTpPerson"
+                type="search"
+                list="outletTpPeople"
+                placeholder="Cari nama / TPID, atau biarkan kosong"
+                autocomplete="off"
+              />
+              <datalist id="outletTpPeople"></datalist>
+              <button class="quiet" onclick="clearOutletTpPerson()">
+                Kosongkan TP
+              </button>
+              <label for="outletTpReason">Alasan perubahan</label>
+              <textarea
+                id="outletTpReason"
+                rows="2"
+                maxlength="500"
+                placeholder="Contoh: pergantian wilayah atau TP belum ditentukan"
+              ></textarea>
+              <button id="saveOutletTp" onclick="saveOutletTpAssignment()">
+                Simpan assignment
+              </button>
+            </fieldset>
+            <p id="outletTpStatus" class="notice" role="status"></p>
+            <button class="secondary" onclick="regenerateReports()">
+              Buat ulang laporan
+            </button>
+            <details id="outletTpHistory" class="matching-grid-spacing">
+              <summary onclick="loadOutletTpHistory(1)">
+                Riwayat perubahan outlet terpilih
+              </summary>
+              <div id="outletTpHistoryRows">
+                Pilih outlet untuk melihat riwayat.
+              </div>
+              <div class="actions">
+                <button
+                  id="outletTpHistoryPrevious"
+                  class="quiet"
+                  disabled
+                  onclick="loadOutletTpHistory(outletTpHistoryPage - 1)"
+                >
+                  Sebelumnya
+                </button>
+                <span id="outletTpHistoryPage"></span>
+                <button
+                  id="outletTpHistoryNext"
+                  class="quiet"
+                  disabled
+                  onclick="loadOutletTpHistory(outletTpHistoryPage + 1)"
+                >
+                  Berikutnya
+                </button>
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+      <section id="customerDetailsCard" class="card tp-assignment">
+        <div class="eyebrow">Informasi outlet</div>
+        <h2>Upload Customer Details (APL)</h2>
+        <p>
+          Tambahkan alamat, kode pos, kota, kecamatan/kelurahan, SA Group dan
+          channel dari CSV asli. Kode customer dicocokkan ke mapping APL yang
+          sudah ada.
+        </p>
+        <label for="customerDetailsFile">File Customer Details CSV</label>
+        <input
+          id="customerDetailsFile"
+          type="file"
+          accept=".csv,text/csv"
+          onchange="resetCustomerDetailsPreview()"
+        />
+        <div class="actions">
+          <button
+            id="customerDetailsPreview"
+            class="secondary"
+            onclick="previewCustomerDetails()"
+          >
+            Upload &amp; periksa customer</button
+          ><button
+            id="customerDetailsImport"
+            disabled
+            onclick="importCustomerDetails()"
+          >
+            Simpan informasi outlet
+          </button>
+        </div>
+        <p id="customerDetailsSummary" class="notice" role="status">
+          File baru memperbarui nama, alamat dan lokasi outlet dengan nilai yang
+          jelas dan tidak kosong. Field ambigu dipertahankan untuk ditinjau. ID
+          outlet, mapping, dan TP tidak berubah. Customer tanpa mapping tetap
+          disimpan sebagai profil distributor.
+        </p>
+        <details id="customerDetailsConflicts" class="initially-hidden">
+          <summary>Periksa informasi customer yang berbeda</summary>
+          <div id="customerDetailsConflictRows"></div>
+        </details>
+      </section>
+
+      <p>
+        <a id="structureLink" href="/structure" target="_blank" rel="noopener"
+          >Edit struktur salesperson bulanan ↗</a
+        >
+      </p>
+      <p>
+        <a href="/outlet-matching" target="_blank" rel="noopener"
+          >Edit Outlet Matching ↗</a
+        >
+      </p>
+      <footer>
+        <span id="version">Quantum Laboratories Internasional PT</span>
+      </footer>
+    </main>
+    <!-- Interactions load separately so the page remains readable. -->
+    <script src="/dashboard.js" defer></script>
+    <script src="/outlet-tp.js" defer></script>
+  </body>
+</html>

@@ -1,0 +1,4 @@
+PyMySQL==1.2.4
+python-dotenv==1.2.4
+openpyxl==3.1.5
+sqlglot==30.39.0

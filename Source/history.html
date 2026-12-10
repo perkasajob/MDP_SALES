@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="local-token" content="__TOKEN__" />
+    <title>History / Log · Sales Quantum</title>
+    <link rel="stylesheet" href="/dashboard.css" />
+    <script src="/history.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <section class="card">
+        <div class="intro">
+          <div><h1>History / log global</h1><p>Riwayat bersama dari seluruh PC dan periode.</p></div>
+          <a class="quiet history-link" href="/">Kembali ke dashboard</a>
+        </div>
+        <p>Periksa proses sales, upload, serta perubahan outlet dan salesperson.
+          Filter tanggal memakai waktu pencatatan, bukan bulan penjualan.</p>
+        <form id="globalHistoryFilters">
+          <div class="structure-fields">
+            <label for="globalHistorySource">Jenis riwayat
+              <select id="globalHistorySource"><option value="">Semua jenis</option></select>
+            </label>
+            <label for="globalHistorySearch">Cari
+              <input id="globalHistorySearch" type="search" maxlength="150"
+                placeholder="Outlet, TP, faktur, alasan, run ID, atau PC…" />
+            </label>
+            <label for="globalHistoryFrom">Dari tanggal
+              <input id="globalHistoryFrom" type="date" />
+            </label>
+            <label for="globalHistoryTo">Sampai tanggal
+              <input id="globalHistoryTo" type="date" />
+            </label>
+          </div>
+          <label class="outlet-tp-filter"><input id="globalHistoryErrors" type="checkbox" />Hanya kegagalan proses</label>
+          <div class="actions history-actions">
+            <button type="submit">Cari / muat terbaru</button>
+            <button id="globalHistoryReset" type="button" class="secondary">Reset filter</button>
+          </div>
+        </form>
+        <p id="globalHistoryStatus" class="notice" role="status">Membaca riwayat…</p>
+        <p>Menampilkan 20 catatan per halaman. Panel, TENDER, dan Outlet Blanks
+          berlabel “keputusan terakhir” hanya menyimpan kondisi terakhir;
+          versi sebelumnya belum tersedia pada sumber tersebut.</p>
+      </section>
+      <section class="card tp-assignment" aria-label="Hasil riwayat">
+        <div id="globalHistoryRows" aria-live="polite"></div>
+        <div class="actions history-actions">
+          <button id="globalHistoryPrevious" class="secondary" disabled>Sebelumnya</button>
+          <span id="globalHistoryPage" role="status"></span>
+          <button id="globalHistoryNext" class="secondary" disabled>Berikutnya</button>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
