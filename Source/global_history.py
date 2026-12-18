@@ -30,6 +30,12 @@ class HistorySource:
 # Decisions without an append-only journal are explicitly labelled latest-only.
 # Their timestamps do not establish a history of earlier versions.
 SOURCES = {
+    "master": HistorySource(
+        "Master produk dan cabang", "pj_master_history", "history_id", "created",
+        "event_type", "CONCAT(entity,' / ',reference_code)", "reason",
+        "source_pc", "source_user",
+        searchable=("entity", "reference_code", "before_json", "after_json", "reason"),
+    ),
     "workflow": HistorySource(
         "Proses sales",
         "pj_wflog",

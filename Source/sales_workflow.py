@@ -273,7 +273,8 @@ class SalesWorkflow(
             query.Close()
 
     def bind_query_parameters(self, query, values=None):
-        values = {str(k).lower(): v for k, v in (values or {}).items()}
+        query.bind_values(values or {})
+        values = {str(k).strip("[]").casefold(): v for k, v in (values or {}).items()}
         for parameter in query.Parameters:
             name = parameter.Name.strip("[]").lower()
             if name in values:
@@ -355,10 +356,14 @@ class SalesWorkflow(
             yield
             connection.commit()
         except BaseException:
-            connection.rollback()
+            # PyMySQL closes its socket on read timeout. Cleanup on a dead
+            # connection would mask the original error with InterfaceError.
+            if connection.open:
+                connection.rollback()
             raise
         finally:
-            connection.autocommit = True
+            if connection.open:
+                connection.autocommit = True
 
     @contextlib.contextmanager
     def exclusive_processing_lease(self):
@@ -478,8 +483,8 @@ class SalesWorkflow(
                     }
                 )
             except Exception as error:
-                self.update_processing_state(status="FAILED")
                 try:
+                    self.update_processing_state(status="FAILED")
                     self.write_workflow_log("FAILED", str(error))
                 except Exception:
                     # The local log is written first. A disconnected MySQL
@@ -500,9 +505,10 @@ class SalesWorkflow(
                 self.apply_direct_outlet_tp()
             else:
                 self.apply_saved_tp_assignments()
-            self.apply_panel_allocations()
+            applied_panel = self.apply_panel_allocations()
             if self.shared:
                 self.refresh_report_structure()
+                self.mark_applied_changes(applied_panel)
         # GP is the ERP input. Rebuild it from the complete current snapshot,
         # including NONREGULER, before its first export (legacy step 359).
         if int(step["seq"]) == 359:
@@ -735,14 +741,19 @@ class SalesWorkflow(
         )
 
     def search_outlet_candidates(self, company, search=""):
-        # Suggestions are never a decision. Users explicitly choose an outlet.
-        return self.read_rows(
-            "PARAMETERS pCompany Double,pSearch Text(255); SELECT TOP 200 comid,outid,nama,alamat_ktr,kodepos,kabupaten FROM D_sales_outlet WHERE comid=pCompany AND nama Like pSearch ORDER BY nama",
-            {
-                "pCompany": exact_identifier(company),
-                "pSearch": "*" + str(search)[:200] + "*",
-            },
+        from outlet_matching_editor import outlet_search_filter, query_rows
+        from relational_store import identifier
+
+        # Match against the same run and company that will validate the selection.
+        table = identifier(self.database.resolve("D_sales_outlet"))
+        match, params = outlet_search_filter(search, ("nama", "alamat_ktr"))
+        cursor = self.database.connection.cursor().execute(
+            f"""SELECT comid,outid,nama,alamat_ktr,kodepos,kabupaten
+                FROM {table} WHERE comid=? AND {match}
+                ORDER BY nama,outid LIMIT 200""",
+            exact_identifier(company), *params,
         )
+        return query_rows(cursor)
 
     @require_exclusive_decision
     def save_user_selected_outlet_match(self, company, distributor, code, outlet):

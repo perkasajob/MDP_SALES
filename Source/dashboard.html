@@ -25,16 +25,13 @@
         >
           Tutup aplikasi
         </button>
-        <a
-          class="quiet history-link"
-          href="/history"
-          target="_blank"
-          rel="noopener"
-          >History / log ↗</a
-        >
       </div>
     </header>
-    <main>
+    <nav class="page-menu" aria-label="Navigasi utama"><a href="/" aria-current="page">Dashboard</a> <a href="/structure" target="_blank" rel="noopener" id="structureLink">Struktur salesperson</a> <a href="/outlet-matching" target="_blank" rel="noopener">Edit Outlet Matching</a> <a href="/history" target="_blank" rel="noopener">History / log</a>  <a href="/products">Master produk</a>
+      <a href="/branches">Cabang distributor</a>
+      <a href="/reports">Ringkasan penjualan</a>
+      <a href="/performance">Kinerja TP &amp; outlet</a></nav>
+<main>
       <div id="error" class="error"></div>
       <div class="grid">
         <section class="card">
@@ -138,11 +135,11 @@
             </div>
           </div>
           <div>
-            <label id="candidateLabel">Cari outlet yang sesuai</label>
+            <label id="candidateLabel" for="search">Cari nama dan alamat outlet</label>
             <div class="search">
               <input
                 id="search"
-                placeholder="Ketik sebagian nama…"
+                placeholder="Contoh: Apotek Sehat Sudirman"
                 onkeydown="if (event.key === 'Enter') searchCandidates();"
               /><button class="secondary" onclick="searchCandidates()">
                 Cari
@@ -174,14 +171,22 @@
       <!-- Manual TP correction is available after a report has finished. -->
       <section id="tpAssignment" class="card tp-assignment">
         <div class="eyebrow">Outlet Blanks</div>
+        <div class="notice" id="pendingChanges" hidden>
+          <strong id="pendingCounts" role="status"></strong>
+          <p>Pilihan sudah tersimpan. Klik Buat ulang laporan setelah semua perubahan selesai.</p>
+          <details>
+            <summary>Lihat perubahan</summary>
+            <ul class="scroll" id="pendingList"></ul>
+          </details>
+        </div>
         <p>
           Cari Blank Outlet, pilih outlet, lalu pilih TP secara manual. Semua
           baris outlet tersebut yang belum memiliki TP pada periode laporan ini
-          akan diisi beserta rantai strukturnya.
+          akan diisi beserta rantai strukturnya saat laporan dibuat ulang.
         </p>
         <p class="muted">
           Mapping Outlet → TP berlaku untuk semua periode. Bulan/tahun hanya
-          membatasi daftar sales yang diperiksa; Panel tetap per faktur/periode.
+          membatasi daftar sales yang diperiksa. Panel tetap per faktur dan periode.
         </p>
         <div class="actions">
           <button id="loadTp" class="secondary" onclick="refreshMissingTP()">
@@ -224,7 +229,7 @@
               Rantai struktur akan ditampilkan sebelum disimpan.
             </div>
             <button id="saveTP" disabled onclick="saveTPAssignment()">
-              Simpan TP &amp; rantai struktur
+              Simpan pilihan TP
             </button>
           </div>
         </div>
@@ -435,21 +440,12 @@
         </details>
       </section>
 
-      <p>
-        <a id="structureLink" href="/structure" target="_blank" rel="noopener"
-          >Edit struktur salesperson bulanan ↗</a
-        >
-      </p>
-      <p>
-        <a href="/outlet-matching" target="_blank" rel="noopener"
-          >Edit Outlet Matching ↗</a
-        >
-      </p>
       <footer>
         <span id="version">Quantum Laboratories Internasional PT</span>
       </footer>
     </main>
     <!-- Interactions load separately so the page remains readable. -->
+    <script src="/api-client.js" defer></script>
     <script src="/dashboard.js" defer></script>
     <script src="/outlet-tp.js" defer></script>
   </body>

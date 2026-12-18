@@ -33,7 +33,23 @@ state = json.load(urllib.request.urlopen(BASE + "/api/status"))
 assert state["status"] == "COMPLETE" and not state["busy"], state
 assert state["period"]["year"] == 2026 and state["period"]["month"] == 12
 assert state["period"]["output_folder"] == str(ROOT / "Output"), state["period"]
-for year, month, count in [(2026, 11, 2051), (2026, 12, 541)]:
+# Uploaded sales grow through the month. Compare against saved baselines,
+# rather than hard-coding the row count from an earlier upload.
+import sys
+
+sys.path.insert(0, str(ROOT / "Source"))
+import bootstrap
+from shared_store import SharedStore
+
+store = SharedStore(ROOT)
+try:
+    cursor = store.connection.cursor()
+    periods = cursor.execute(
+        "SELECT p.tahun,p.bulan,(SELECT COUNT(*) FROM pj_sales_base b WHERE b.run_id=p.run_id COLLATE utf8mb4_unicode_ci AND b.nomor_faktur IS NOT NULL AND b.quantity<>0) FROM pj_report_periods p ORDER BY p.tahun DESC,p.bulan DESC LIMIT 2"
+    ).fetchall()
+finally:
+    store.close()
+for year, month, count in sorted(periods):
     panel = post(
         "panel_search", {"year": year, "month": month, "field": "outlet", "search": ""}
     )

@@ -1,21 +1,26 @@
 <!doctype html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="local-token" content="__TOKEN__"><title>Edit Outlet Matching</title><link rel="stylesheet" href="/dashboard.css"></head>
-<body><main><section class="card tp-assignment">
-<a href="/">← Dashboard</a><h1>Edit Outlet Matching</h1>
+<body><nav class="page-menu" aria-label="Navigasi utama"><a href="/">Dashboard</a> <a href="/structure">Struktur salesperson</a> <a href="/outlet-matching" aria-current="page">Edit Outlet Matching</a> <a href="/history">History / log</a>  <a href="/products">Master produk</a>
+      <a href="/branches">Cabang distributor</a>
+      <a href="/reports">Ringkasan penjualan</a>
+      <a href="/performance">Kinerja TP &amp; outlet</a></nav>
+<main><section class="card tp-assignment">
+<h1>Edit Outlet Matching</h1>
 <p>Perbaiki mapping outlet yang sudah tersimpan. Perubahan berlaku untuk kode outlet distributor ini pada semua periode. Outlet master tetap disimpan.</p>
 <div id="editorError" role="alert"></div>
 <label for="editorCompany">Perusahaan</label><select id="editorCompany"><option value="">Semua perusahaan</option></select>
-<label for="editorSearch">Cari kode distributor, nama sumber, atau nama outlet saat ini</label>
-<div class="search"><input id="editorSearch" type="search" placeholder="Ketik kode atau nama outlet…"><button id="editorFind" class="secondary">Cari mapping</button></div>
+<label for="editorSearch">Cari kode distributor, nama, atau alamat outlet</label>
+<div class="search"><input id="editorSearch" type="search" placeholder="Contoh: Apotek Sehat Sudirman"><button id="editorFind" class="secondary">Cari mapping</button></div>
 <p id="editorCount" role="status"></p>
 <div class="matchgrid matching-grid-spacing">
 <div><h2>Mapping tersimpan</h2><div id="editorMappings" class="scroll">Cari mapping terlebih dahulu.</div><div id="editorCurrent" class="selectedinfo">Belum ada mapping dipilih.</div></div>
 <div><h2>Outlet pengganti</h2><label for="replacementSearch">Cari nama, alamat, atau ID outlet</label>
-<div class="search"><input id="replacementSearch" type="search" placeholder="Pilih mapping dahulu…"><button id="replacementFind" class="secondary" disabled>Cari outlet</button></div>
+<div class="search"><input id="replacementSearch" type="search" placeholder="Nama dan alamat, atau ID outlet"><button id="replacementFind" class="secondary" disabled>Cari outlet</button></div>
 <div id="replacementRows" class="scroll">Hanya outlet di perusahaan yang sama akan ditampilkan.</div>
 <div id="editorReplacement" class="selectedinfo">Belum ada outlet pengganti dipilih.</div>
 <label for="editorReason">Alasan perubahan</label><textarea id="editorReason" maxlength="500" rows="3" placeholder="Contoh: nama serupa, sebelumnya memilih outlet yang berbeda."></textarea>
 <button id="editorSave" disabled>Simpan koreksi mapping</button>
 </div></div>
 <p id="editorStatus" class="notice" role="status">Setelah menyimpan, jalankan seluruh proses untuk bulan yang terdampak. Buat ulang laporan saja tidak memperbaiki mapping transaksi lama.</p>
-</section></main><script src="/outlet-matching.js" defer></script></body></html>
+</section></main><script src="/api-client.js" defer></script>
+    <script src="/outlet-matching.js" defer></script></body></html>

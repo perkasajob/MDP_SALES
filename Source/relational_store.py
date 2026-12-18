@@ -130,6 +130,25 @@ class Query:
     def values(self):
         return {p.Name: p.Value for p in self.Parameters}
 
+    def bind_values(self, values):
+        """Register supplied parameters even without a PARAMETERS declaration.
+
+        Ad-hoc dashboard queries pass names such as pCompany and pOutlet
+        explicitly. Retain those values alongside the discovered period and
+        declared parameters, rather than silently dropping them.
+        """
+        existing = {p.Name.casefold(): p for p in self.Parameters}
+        for name, value in values.items():
+            name = str(name).strip("[]")
+            if not re.fullmatch(r"[A-Za-z_]\w*", name):
+                raise ValueError("Invalid SQL parameter name: " + name)
+            parameter = existing.get(name.casefold())
+            if parameter is None:
+                parameter = Parameter(name)
+                self.Parameters.rows.append(parameter)
+                existing[name.casefold()] = parameter
+            parameter.Value = value
+
     def OpenRecordset(self, kind=4):
         return self.database.open_rows(self.SQL, self.values(), kind != 4)
 

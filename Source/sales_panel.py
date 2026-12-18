@@ -288,25 +288,30 @@ class SalesPanelMixin:
                     }
                 )
             self.ensure_panel_table()
-            connection = self.shared.connection
-            connection.autocommit = False
-            try:
-                for decision in decisions:
-                    connection.cursor().execute(
+            self.ensure_pending_changes_table()
+            with self.local_transaction():
+                for row, decision in zip(rows, decisions):
+                    self.shared.connection.cursor().execute(
                         "INSERT INTO pj_sales_panel (line_key,decision_json) VALUES (?,?) ON DUPLICATE KEY UPDATE decision_json=VALUES(decision_json)",
                         decision["key"],
                         json.dumps(decision),
                     )
-                connection.commit()
-            except BaseException:
-                connection.rollback()
-                raise
-            finally:
-                connection.autocommit = True
-            self.write_workflow_log(
-                "PANEL", str(len(decisions)) + " baris alokasi disimpan"
-            )
-            return {"saved": len(decisions)}
+                    shares = ", ".join(
+                        f"{candidates[part['hierarchy_key']]['MRNAME']} × {part['quantity']}"
+                        for part in decision["allocations"]
+                    )
+                    self.record_pending_change(
+                        "PANEL",
+                        decision["key"],
+                        f"{row['outlet']} · {row['nomor_faktur']} · {row['product']} → {shares}",
+                    )
+                self.write_workflow_log(
+                    "PANEL", str(len(decisions)) + " baris alokasi disimpan"
+                )
+            return {
+                "saved": len(decisions),
+                "by_key": {d["key"]: d["allocations"] for d in decisions},
+            }
 
     def apply_panel_allocations(self):
         """Replace original report rows atomically; never append on top of a split."""
@@ -317,8 +322,9 @@ class SalesPanelMixin:
         )
 
         decisions = {r["key"]: r for r in self.load_panel_decisions()}
+        applied = set()
         if not decisions:
-            return
+            return applied
         candidates = {
             r["hierarchy_key"]: r for r in self.search_tp_hierarchy_candidates()
         }
@@ -351,6 +357,8 @@ class SalesPanelMixin:
                     shares = validate_allocations(
                         row["quantity"], decision["allocations"], candidates
                     )
+                    if table == REPORT_TABLE:
+                        applied.add(line_key(row))
                     condition = " AND ".join(
                         "["
                         + k
@@ -386,3 +394,4 @@ class SalesPanelMixin:
                         if k != "_panel_key"
                     }
                     self.insert_local_record(table, values)
+        return applied

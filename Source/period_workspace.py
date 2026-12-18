@@ -278,6 +278,7 @@ class PeriodWorkspaceMixin:
     def publish_verified_results_to_mysql(self):
         """Atomically publish a complete run; failed runs never replace it."""
         state = self.get_processing_state()
+        self.ensure_pending_changes_table()
         with self.local_transaction():
             cursor = self.shared.connection.raw.cursor()
             cursor.execute(
@@ -288,6 +289,10 @@ class PeriodWorkspaceMixin:
                 self.database.namespace,
             )
             if state["status"] == "COMPLETE":
+                cursor.execute(
+                    "DELETE FROM pj_report_pending WHERE tahun=? AND bulan=? AND applied_run=?",
+                    self.period.year, self.period.month, self.database.namespace,
+                )
                 cursor.execute(
                     "INSERT INTO pj_report_periods(tahun,bulan,run_id) VALUES(?,?,?) ON DUPLICATE KEY UPDATE run_id=VALUES(run_id)",
                     self.period.year,

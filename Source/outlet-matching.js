@@ -4,8 +4,7 @@ const idText=value=>String(value??"").replace(/\.0+$/,"");
 let selectedMapping=null,selectedReplacement=null,mappingRequest=0,candidateRequest=0;
 function error(message){element("editorError").textContent=message||"";}
 async function api(action,data={}){
- const response=await fetch("/api/"+action,{method:"POST",headers:{"Content-Type":"application/json","X-Local-Token":document.querySelector('meta[name="local-token"]').content},body:JSON.stringify(data)});
- const result=await response.json();if(!response.ok)throw Error(result.error||"Permintaan gagal.");return result;
+  return requestDashboardAction(action, data);
 }
 function item(parent,title,detail,onClick){
  const node=document.createElement("button");node.type="button";node.className="item quiet";
@@ -19,7 +18,7 @@ async function searchMappings(){
  element("replacementFind").disabled=true;element("editorCurrent").textContent="Belum ada mapping dipilih.";element("editorReplacement").textContent="Belum ada outlet pengganti dipilih.";element("replacementRows").replaceChildren();
  try{error("");const result=await api("outlet_editor_search",{search:element("editorSearch").value,company:element("editorCompany").value});if(request!==mappingRequest)return;
  element("editorMappings").replaceChildren();element("editorCount").textContent=result.rows.length+" mapping"+(result.more?" ditampilkan. Persempit pencarian untuk hasil lainnya.":" ditemukan.");
- result.rows.forEach(row=>item(element("editorMappings"),row.nama||"Tanpa nama sumber","Kode "+row.kode+" · COMID "+idText(row.comid)+" · DISID "+idText(row.disid)+" → "+idText(row.id)+" · "+(row.current_name||"Outlet master tidak ditemukan"),()=>selectMapping(row)));
+ result.rows.forEach(row=>item(element("editorMappings"),row.nama||"Tanpa nama sumber","Kode "+row.kode+" · COMID "+idText(row.comid)+" · DISID "+idText(row.disid)+" → "+idText(row.id)+" · "+(row.current_name||"Outlet master tidak ditemukan")+" · "+(row.current_address||row.keterangan||""),()=>selectMapping(row)));
  }catch(problem){error(problem.message);}
 }
 function selectMapping(row){

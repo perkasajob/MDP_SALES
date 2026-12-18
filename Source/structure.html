@@ -1,20 +1,162 @@
 <!doctype html>
-<html lang="id"><head><meta charset="utf-8"><meta name="local-token" content="__TOKEN__"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Struktur Salesperson</title><link rel="stylesheet" href="/dashboard.css"></head>
-<body><main><section class="card"><h1>Struktur salesperson bulanan</h1><a href="/">Kembali ke dashboard</a><p>Jika periode belum ada, struktur bulan sebelumnya disalin. Perubahan disimpan untuk periode ini.</p>
-<div class="fields"><label>Tahun<input id="structureYear" type="number"></label><label>Bulan<input id="structureMonth" type="number" min="1" max="12"></label></div>
-<button id="loadStructure">Muat struktur</button><p id="structureStatus" role="status"></p>
-<label>Cari TP<input id="structureSearch" type="search" placeholder="Nama atau TPID…"></label><select id="structureRows" aria-label="Pilih salesperson"></select>
-<button id="newStructure" class="secondary">Tambah TP</button>
-<form id="structureForm"><div id="structureFields" class="structure-fields"></div><label>Alasan perubahan struktur<textarea id="structureReason" rows="2" maxlength="500" required></textarea></label><button type="submit">Simpan struktur periode ini</button></form>
-</section>
-<section class="card tp-assignment"><h2>Tambah / edit nama salesperson</h2>
-<p>Nama disimpan per jabatan dan ID. Mengedit nama tidak mengubah ID. Centang opsi di bawah untuk memperbarui nama pada struktur periode yang dipilih; periode lain tetap tersimpan.</p>
-<label for="personRole">Jabatan</label><select id="personRole"></select>
-<label for="personSearch">Cari nama atau ID</label><input id="personSearch" type="search" placeholder="Ketik nama atau ID…"><div id="personResults" class="scroll"></div>
-<button id="newPerson" type="button" class="secondary">Tambah nama baru</button>
-<form id="personForm"><label>ID salesperson<input id="personId" type="number" step="1" min="1" required></label><label>Nama salesperson<input id="personName" maxlength="255" required></label><label>Alasan perubahan<textarea id="personReason" maxlength="500" rows="2" required></textarea></label>
-<label><input id="applyPersonMonth" type="checkbox" checked> Perbarui nama pada struktur bulan ini</label><button type="submit">Simpan nama</button></form><p id="personStatus" role="status"></p>
-</section>
-<section class="card tp-assignment"><h2>Log / history perubahan</h2><p>Menampilkan perubahan baru sejak fitur history diaktifkan, untuk tahun dan bulan yang dipilih di atas.</p>
-<label for="historySearch">Cari nama, ID, atau alasan</label><input id="historySearch" type="search"><button id="loadHistory" class="secondary">Muat history</button><div id="historyRows"></div><div class="actions"><button id="historyPrev" type="button" class="secondary" disabled>Sebelumnya</button><span id="historyPage" role="status"></span><button id="historyNext" type="button" class="secondary" disabled>Berikutnya</button></div></section>
-</main><script src="/structure.js" defer></script></body></html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="local-token" content="__TOKEN__" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Struktur Salesperson</title>
+    <link rel="stylesheet" href="/dashboard.css" />
+  </head>
+  <body>
+    <nav class="page-menu" aria-label="Navigasi utama">
+      <a href="/">Dashboard</a>
+      <a href="/structure" aria-current="page">Struktur salesperson</a>
+      <a href="/outlet-matching">Edit Outlet Matching</a>
+      <a href="/history">History / log</a>
+     <a href="/products">Master produk</a>
+      <a href="/branches">Cabang distributor</a>
+      <a href="/reports">Ringkasan penjualan</a>
+      <a href="/performance">Kinerja TP &amp; outlet</a></nav>
+    <main>
+      <section class="card">
+        <h1>Struktur salesperson bulanan</h1>
+        <p>
+          Jika periode belum ada, struktur bulan sebelumnya disalin. Perubahan
+          disimpan untuk periode ini.
+        </p>
+        <div class="fields">
+          <label>Tahun<input id="structureYear" type="number" /></label
+          ><label
+            >Bulan<input id="structureMonth" type="number" min="1" max="12"
+          /></label>
+        </div>
+        <button id="loadStructure">Muat struktur</button>
+        <button id="exportStructure" type="button" class="secondary">
+          Unduh struktur Excel
+        </button>
+        <p id="structureStatus" role="status"></p>
+        <label
+          >Cari TP<input
+            id="structureSearch"
+            type="search"
+            placeholder="Nama atau TPID…" /></label
+        ><select id="structureRows" aria-label="Pilih salesperson"></select>
+        <button id="newStructure" class="secondary">Tambah TP</button>
+        <form id="structureForm">
+          <div id="structureFields" class="structure-fields"></div>
+          <label
+            >Alasan perubahan struktur<textarea
+              id="structureReason"
+              rows="2"
+              maxlength="500"
+              required
+            ></textarea></label
+          ><button type="submit">Simpan struktur periode ini</button>
+        </form>
+      </section>
+      <section class="card tp-assignment">
+        <h2>Tambah / edit nama salesperson</h2>
+        <p>
+          Nama disimpan per jabatan dan ID. Mengedit nama tidak mengubah ID.
+          Centang opsi di bawah untuk memperbarui nama pada struktur periode
+          yang dipilih; periode lain tetap tersimpan.
+        </p>
+        <label for="personRole">Jabatan</label
+        ><select id="personRole"></select>
+        <label for="personSearch">Cari nama atau ID</label
+        ><input
+          id="personSearch"
+          type="search"
+          placeholder="Ketik nama atau ID…"
+        />
+        <div id="personResults" class="scroll"></div>
+        <button id="newPerson" type="button" class="secondary">
+          Tambah nama baru
+        </button>
+        <form id="personForm">
+          <label
+            >ID salesperson<input
+              id="personId"
+              type="number"
+              step="1"
+              min="1"
+              required /></label
+          ><label
+            >Nama salesperson<input
+              id="personName"
+              maxlength="255"
+              required /></label
+          ><label>
+            Alasan perubahan<textarea
+              id="personReason"
+              maxlength="500"
+              rows="2"
+              required
+            ></textarea>
+          </label>
+          <label
+            ><input id="applyPersonMonth" type="checkbox" checked /> Perbarui
+            nama pada struktur bulan ini</label
+          ><button type="submit">Simpan nama</button>
+        </form>
+        <p id="personStatus" role="status"></p>
+        <h2>Ubah ID salesperson</h2>
+        <p>
+          Pilih salesperson dari hasil pencarian di atas. Perubahan berlaku
+          untuk semua struktur bulanan yang memuat ID tersebut.
+        </p>
+        <p id="changePersonLabel">Belum ada salesperson dipilih.</p>
+        <form id="idChangeForm">
+          <label
+            >ID baru<input
+              id="replacementId"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]{1,15}"
+              maxlength="15"
+              required
+          /></label>
+          <label>Alasan perubahan ID</label>
+          <textarea id="changeIdReason" maxlength="500" required></textarea>
+          <br />
+          <button type="submit" id="previewId" disabled>
+            Pratinjau perubahan ID
+          </button>
+        </form>
+        <p role="status" id="idChangeStatus"></p>
+        <details id="idRecords" hidden>
+          <summary>Rincian data terdampak</summary>
+          <ul id="idRecordList"></ul>
+        </details>
+        <button type="button" id="confirmId" hidden>
+          Konfirmasi perubahan ID
+        </button>
+      </section>
+      <section class="card tp-assignment">
+        <h2>Log / history perubahan</h2>
+        <p>
+          Menampilkan perubahan baru sejak fitur history diaktifkan, untuk tahun
+          dan bulan yang dipilih di atas.
+        </p>
+        <label for="historySearch">Cari nama, ID, atau alasan</label
+        ><input id="historySearch" type="search" /><button
+          id="loadHistory"
+          class="secondary"
+        >
+          Muat history
+        </button>
+        <div id="historyRows"></div>
+        <div class="actions">
+          <button id="historyPrev" type="button" class="secondary" disabled>
+            Sebelumnya</button
+          ><span id="historyPage" role="status"></span
+          ><button id="historyNext" type="button" class="secondary" disabled>
+            Berikutnya
+          </button>
+        </div>
+      </section>
+    </main>
+    <script src="/api-client.js" defer></script>
+    <script src="/structure.js" defer></script>
+  </body>
+</html>

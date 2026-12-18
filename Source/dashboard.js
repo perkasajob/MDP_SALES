@@ -36,29 +36,22 @@ function showError(s) {
 }
 // Send authenticated UI actions to Python; business rules stay in the worker.
 async function api(action, data = {}) {
-  let r = await fetch("/api/" + action, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Local-Token": token,
-    },
-    body: JSON.stringify({
-      year: Number($("year").value),
-      month: Number($("month").value),
-      ...data,
-    }),
-  });
-  let result = await r.json();
-  if (!r.ok) throw Error(result.error || "Permintaan gagal");
-  return result;
+  return requestDashboardAction(action, { year: Number($("year").value), month: Number($("month").value), ...data });
 }
 // Read cached progress without sharing database handles across browser requests.
+let savingTP = false;
+let lastBackgroundErrorId = null;
 async function poll() {
   if (window.closing) return;
   try {
-    model = await (await fetch("/api/status")).json();
+    const wasProcessing = model.busy || model.status === 'RUNNING';
+    model = await (await fetch("/api/status", { headers: { "X-Local-Token": token } })).json();
     // An already-running request can return after the close button was clicked.
     if (window.closing) return;
+    // Keep navigation, folder access, and progress visible while a report is prepared.
+    for (const section of document.querySelectorAll("main section")) {
+      if (!section.contains($("phase"))) section.inert = !!model.busy;
+    }
     const state = model.status || "",
       pending = !["READY", "COMPLETE", "STARTING"].includes(state);
     if (!initialized && model.period) {
@@ -73,7 +66,8 @@ async function poll() {
     const tpEditable = !model.busy && state !== "STARTING";
     $("loadTp").disabled = !tpEditable;
     $("regenerateReports").disabled = !tpEditable;
-    $("saveTP").disabled = !tpEditable || !selectedTPSource || !selectedTP;
+    $("saveTP").disabled = savingTP || !tpEditable || !selectedTPSource || !selectedTP;
+    if (wasProcessing && !model.busy && panelSource) updatePanelBalance();
     if (typeof updateOutletTpControls === "function") updateOutletTpControls();
 
     // A failed run can restart in a different selected month. Make that
@@ -108,6 +102,15 @@ async function poll() {
             100,
             (100 * (model.step || 0)) / (model.summary?.total_steps || 382),
           )) + "%";
+    if (model.busy && state !== "RUNNING") {
+      $("phase").textContent = model.activity || "Menyiapkan data";
+      const elapsed = model.elapsed_seconds || 0;
+      const minutes = Math.floor(elapsed / 60);
+      const seconds = String(elapsed % 60).padStart(2, "0");
+      $("detail").textContent = minutes + ":" + seconds +
+        " berlalu. Formulir akan aktif kembali setelah proses selesai.";
+      $("bar").style.width = "0%";
+    }
     if (model.summary) {
       for (let n of ["apl", "sales", "report"])
         $(n).textContent = model.summary.counts[n] ?? " - ";
@@ -118,9 +121,32 @@ async function poll() {
     }
     let boundaries = [71, 111, 210, 383, 399, 426];
     boundaries.forEach((x, i) =>
-      $("stage" + (i + 1)).classList.toggle("done", (model.step || 0) >= x),
+      $("stage" + (i + 1)).classList.toggle("done", (!model.busy || state === "RUNNING") && (model.step || 0) >= x),
     );
     if (model.error) showError(model.error);
+    const failure = model.background_error;
+    if (failure && failure.id !== lastBackgroundErrorId) {
+      console.error("QuantumSalesV2 background process\n" + failure.traceback);
+      lastBackgroundErrorId = failure.id;
+    }
+    if (model.busy) {
+      queueStatus = "";
+      tenderPanelState = "";
+      $("matching").style.display = "none";
+      $("tenderReview").style.display = "none";
+      return;
+    }
+    if (initialized && state !== "STARTING" && (!pendingPeriod || wasProcessing)) {
+      void refreshPendingChanges();
+    }
+    if (regenerating && state === "COMPLETE" && !model.error) {
+      if (!wasProcessing) void refreshPendingChanges();
+      regenerating = false;
+      clearReportSelections();
+      $("tpStatus").textContent = "Laporan selesai dibuat. Cari kembali untuk melihat sisa Outlet Blanks.";
+      $("panelStatus").textContent = "Laporan selesai dibuat.";
+    }
+    if (model.error) regenerating = false;
     await updateTenderReview(state);
     if (state.startsWith("WAITING_") && state !== "WAITING_TENDER") {
       $("matching").style.display = "block";
@@ -133,6 +159,7 @@ async function poll() {
       queueStatus = "";
     }
   } catch (e) {
+    if (!window.closing) console.error("QuantumSalesV2 status", e);
     if (!window.closing)
       showError(
         "Aplikasi lokal tidak dapat dihubungi. Buka SalesQuantumPython kembali.",
@@ -179,7 +206,10 @@ async function refreshQueue() {
   $("matchTitle").textContent =
     kind === "outlet" ? "Cocokkan outlet" : "Cocokkan produk";
   $("candidateLabel").textContent =
-    kind === "outlet" ? "Cari outlet yang sesuai" : "Cari produk yang sesuai";
+    kind === "outlet" ? "Cari nama dan alamat outlet" : "Cari produk yang sesuai";
+  $("search").placeholder = kind === "outlet"
+    ? "Contoh: Apotek Sehat Sudirman"
+    : "Ketik sebagian nama produk…";
   if (!queueRows.length) {
     renderItem(
       $("queue"),
@@ -224,11 +254,14 @@ function selectSource(i) {
 async function searchCandidates() {
   if (!chosenSource) return;
   try {
-    let rows = await api("search", {
+    const source = chosenSource;
+    const query = $("search").value;
+    const rows = await api("search", {
       kind,
       company: chosenSource.comid,
       search: $("search").value,
     });
+    if (chosenSource !== source || $("search").value !== query) return;
     chosenCandidate = null;
     $("saveMatch").disabled = true;
     $("candidates").replaceChildren();
@@ -300,7 +333,8 @@ async function createOutlet() {
 }
 async function openOutput() {
   try {
-    await api("open_output");
+    await api("open_output", { output_folder: $("folder").value });
+    showError("");
   } catch (e) {
     showError(e.message);
   }
@@ -411,6 +445,31 @@ let missingTPRows = [],
   selectedTPSource = null,
   selectedTP = null;
 
+// Pending choices live in MySQL. Ignore replies from an earlier period or request.
+let pendingPeriod = "", pendingRequest = 0, regenerating = false;
+async function refreshPendingChanges() {
+  const request = ++pendingRequest;
+  const period = $("year").value + "-" + $("month").value;
+  if (pendingPeriod !== period) $("pendingChanges").hidden = true;
+  pendingPeriod = period;
+  try {
+    const changes = await api("pending_changes");
+    if (request !== pendingRequest) return;
+    const outlets = changes.filter((row) => row.kind === "TP").length;
+    $("pendingCounts").textContent =
+      "Belum diterapkan · " + outlets + " outlet · " +
+      (changes.length - outlets) + " baris Panel";
+    $("pendingList").replaceChildren(...changes.map((row) => {
+      const item = document.createElement("li");
+      item.textContent = (row.kind === "TP" ? "Outlet" : "Panel") + " · " + row.description;
+      return item;
+    }));
+    $("pendingChanges").hidden = !changes.length;
+  } catch (error) {
+    if (request === pendingRequest) showError(error.message);
+  }
+}
+
 async function refreshMissingTP() {
   try {
     showError("");
@@ -507,7 +566,7 @@ async function searchTP() {
                 (row[level + "NAME"] || "Tidak tercantum di master"),
             )
             .join("\n");
-          $("saveTP").disabled = !!model.busy;
+          $("saveTP").disabled = savingTP || !!model.busy;
         },
       );
     }
@@ -524,21 +583,34 @@ async function searchTP() {
 }
 
 async function saveTPAssignment() {
-  if (!selectedTPSource || !selectedTP) return;
+  if (savingTP || !selectedTPSource || !selectedTP) return;
+  const source = selectedTPSource;
+  const period = $("year").value + "-" + $("month").value;
+  savingTP = true;
+  showError("");
+  $("tpStatus").textContent = "Menyimpan pilihan TP…";
   $("saveTP").disabled = true;
   try {
     const result = await api("tp_save", {
-      assignment_key: selectedTPSource.key,
+      assignment_key: source.key,
       hierarchy_key: selectedTP.hierarchy_key,
     });
-    await refreshMissingTP();
+    if (period !== $("year").value + "-" + $("month").value) return;
+    missingTPRows = missingTPRows.filter((row) => row.key !== source.key);
+    selectedTPSource = selectedTP = null;
+    $("tpCandidates").replaceChildren();
+    $("tpHierarchy").textContent = "Pilih outlet berikutnya.";
+    renderMissingTP();
     $("tpStatus").textContent =
-      result.rows_updated +
-      " baris disimpan. Sisa " +
-      result.remaining_rows +
-      " baris tanpa TP. Klik Buat ulang laporan untuk memperbarui Excel.";
+      "Pilihan TP tersimpan untuk " + result.rows_saved + " baris. Sisa " +
+      missingTPRows.length + " outlet. Buat ulang laporan setelah selesai.";
+    void refreshPendingChanges();
   } catch (error) {
+    $("tpStatus").textContent = error.message;
     showError(error.message);
+  } finally {
+    savingTP = false;
+    $("saveTP").disabled = !!model.busy || !selectedTPSource || !selectedTP;
   }
 }
 
@@ -546,6 +618,7 @@ async function regenerateReports() {
   try {
     showError("");
     await api("regenerate_reports");
+    regenerating = true;
     $("tpStatus").textContent =
       "Membuat ulang laporan dari hasil dan pilihan TP yang tersimpan…";
     await poll();
@@ -566,27 +639,36 @@ async function searchPanelSales() {
       search: $("panelSearch").value,
     });
     panelTPs = await api("tp_search");
-    $("panelResults").replaceChildren();
-    panelSource = null;
-    $("panelShares").replaceChildren();
-    updatePanelBalance();
-    for (const row of panelRows)
-      renderItem(
-        $("panelResults"),
-        row.outlet + " · " + row.nomor_faktur,
-        row.product +
-          " · Qty " +
-          row.quantity +
-          " · TP " +
-          (row.TP || "Belum terisi"),
-        false,
-        () => selectPanelSource(row),
-      );
-    if (!panelRows.length) $("panelResults").textContent = "Tidak ada hasil.";
+    renderPanelResults();
   } catch (error) {
     showError(error.message);
   }
 }
+function renderPanelResults() {
+  $("panelSelected").textContent = "";
+  $("panelResults").replaceChildren();
+  panelSource = null;
+  $("panelShares").replaceChildren();
+  updatePanelBalance();
+  for (const row of panelRows)
+    renderItem(
+      $("panelResults"),
+      row.outlet + " · " + row.nomor_faktur,
+      row.product +
+        " · Qty " +
+        row.quantity +
+        (row.allocations.length
+          ? " · Panel " + row.allocations.map((share) => {
+              const tp = panelTPs.find((item) => item.hierarchy_key === share.hierarchy_key);
+              return (tp?.MRNAME || "Periksa TP") + " × " + share.quantity;
+            }).join(", ")
+          : " · TP " + (row.TP || "Belum terisi")),
+      false,
+      () => selectPanelSource(row),
+    );
+  if (!panelRows.length) $("panelResults").textContent = "Tidak ada hasil.";
+}
+
 function selectPanelSource(row) {
   panelSource = row;
   $("panelSelected").textContent =
@@ -685,25 +767,40 @@ function updatePanelBalance() {
   $("savePanelInvoice").disabled =
     !valid || allocations.length !== 1 || model.busy;
 }
+let savingPanel = false;
 async function savePanelSales(whole_invoice) {
+  if (savingPanel || !panelSource) return;
+  savingPanel = true;
+  const source = panelSource;
+  $("savePanel").disabled = $("savePanelInvoice").disabled = true;
   try {
     const result = await api("panel_save", {
       key: panelSource.key,
       allocations: panelAllocations(),
       whole_invoice,
     });
+    if (panelSource !== source) return;
+    for (const row of panelRows) {
+      if (result.by_key[row.key]) row.allocations = result.by_key[row.key];
+    }
+    renderPanelResults();
     $("panelStatus").textContent =
       result.saved +
       " alokasi produk tersimpan. Klik Buat ulang laporan untuk menerapkan ke Excel.";
-    await searchPanelSales();
+    void refreshPendingChanges();
   } catch (error) {
     showError(error.message);
+  } finally {
+    savingPanel = false;
+    updatePanelBalance();
   }
 }
 // Period changes invalidate selections made against a different month.
-["month", "year"].forEach((id) =>
-  $(id).addEventListener("change", () => {
+function clearReportSelections() {
     panelSource = null;
+    $("panelSelected").textContent = "";
+    $("tpHierarchy").textContent = "";
+    $("tpCandidates").replaceChildren();
     selectedTPSource = null;
     selectedTP = null;
     $("panelShares").replaceChildren();
@@ -711,6 +808,13 @@ async function savePanelSales(whole_invoice) {
     missingTPRows = [];
     renderMissingTP();
     updatePanelBalance();
+}
+["month", "year"].forEach((id) =>
+  $(id).addEventListener("change", () => {
+    clearReportSelections();
+    $("tpStatus").textContent = "Cari Outlet Blanks pada periode yang dipilih.";
+    $("panelStatus").textContent = "";
+    void refreshPendingChanges();
   }),
 );
 poll();

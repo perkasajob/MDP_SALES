@@ -6,15 +6,7 @@ let globalHistoryQuery = 0;
 let globalHistoryFilters = {};
 
 async function historyApi(action, data) {
-  const response = await fetch("/api/" + action, {
-    method: "POST",
-    headers: { "Content-Type": "application/json",
-      "X-Local-Token": document.querySelector('meta[name="local-token"]').content },
-    body: JSON.stringify(data),
-  });
-  const result = await response.json();
-  if (!response.ok) throw Error(result.error || "Riwayat tidak dapat dibaca.");
-  return result;
+  return requestDashboardAction(action, data);
 }
 
 function readHistoryFilters() {

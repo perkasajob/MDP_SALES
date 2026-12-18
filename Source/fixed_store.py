@@ -4,6 +4,23 @@ import copy, datetime as dt, decimal, json, re
 from relational_store import RelationalDatabase as PreviousDatabase, identifier
 from run_scoping import ScopedConnection
 
+# Large early-stage inputs unused by the step 358+ exports. Preserve their
+# schemas and let resolve() load a master on demand if a later rule needs it.
+EARLY_STAGE_INPUTS = (
+    "D_sales_matching_outlet",
+    "D_sales_outlet",
+    "D_new_autosales_area_otc",
+    "B_outlet_Upper",
+    "A_LOKAL_XMATCHPRODUK",
+    "A_xmatch_prodkodeproid",
+    "D_new_autosales_xmatch_product",
+    "D_mk2sql_dbo_tblproduk_lamda",
+    "D_database_ql_tblsektorisasimr",
+    "D_database_ql_tblsektor",
+    "D_database_ql_tbloutletsektor",
+    "D_database_ql_slh_null_outlet_tipe",
+)
+
 
 class RelationalDatabase(PreviousDatabase):
     def __init__(self, store, root):
@@ -281,7 +298,7 @@ class RelationalDatabase(PreviousDatabase):
             .rowcount
         )
 
-    def ensure_unpublished_workspace(self):
+    def ensure_unpublished_workspace(self, *, regeneration=False):
         """Fork a published run before editing results or regenerating reports.
 
         Copy typed rows in one transaction. The old publication pointer remains
@@ -315,8 +332,16 @@ class RelationalDatabase(PreviousDatabase):
                 new,
                 previous,
             )
+            skip = EARLY_STAGE_INPUTS if regeneration else ()
+            if skip:
+                raw.execute(
+                    "UPDATE pj_run_objects SET materialized=0 WHERE namespace=? "
+                    "AND logical_name IN (" + ",".join("?" for _ in skip) + ")",
+                    new,
+                    *skip,
+                )
             for logical, physical, schema, materialized in objects:
-                if not materialized:
+                if not materialized or logical in skip:
                     continue
                 scope = "workspace_id" if logical in ("WFState", "WFLog") else "run_id"
                 columns = ",".join(identifier(f["name"]) for f in json.loads(schema))

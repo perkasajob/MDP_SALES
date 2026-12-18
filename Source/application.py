@@ -34,8 +34,56 @@ def serialize_local_value(value):
 
 
 def readable_error(error):
+    if isinstance(error, TimeoutError) and not str(error):
+        return "Waktu tunggu habis. Periksa status dan riwayat sebelum mencoba lagi."
     info = getattr(error, "excepinfo", None)
     return str(info[2]) if info and len(info) > 2 and info[2] else str(error)
+
+
+def open_output_folder(database_path, data, snapshot):
+    """Open the selected output directory without waiting for the sales worker.
+
+    Explorer only needs a filesystem path. In particular, this action must not
+    wait for a running report or attempt to reconnect to MySQL.
+    """
+    selected = data.get("output_folder") or snapshot.get("period", {}).get(
+        "output_folder"
+    )
+    root = pathlib.Path(database_path).resolve().parent
+    folder = pathlib.Path(selected).expanduser() if selected else root / "Output"
+    if not folder.is_absolute():
+        folder = root / folder
+    folder = folder.resolve()
+    folder.mkdir(exist_ok=True, parents=True)
+    os.startfile(str(folder))
+    return True
+
+
+BUSY_ACTIONS = {
+    "master_save": "Menyimpan data master",
+    "run": "Menyiapkan data penjualan",
+    "regenerate_reports": "Menyiapkan salinan laporan untuk diperbarui",
+    "csv_import": "Menyimpan data APL",
+    "customer_details_preview": "Memeriksa Customer Details",
+    "customer_details_import": "Menyimpan Customer Details",
+    "tp_save": "Menyimpan pilihan TP",
+    "panel_save": "Menyimpan alokasi Panel",
+}
+
+# Searches can wait in the existing serial queue. Changes should never be
+# applied later against a different report without the user's knowledge.
+READ_ACTIONS = {
+    "master_list", "sales_summary",
+    "queue", "search", "csv_preview", "outlet_editor_companies",
+    "outlet_tp_options", "outlet_tp_search", "outlet_tp_history",
+    "outlet_editor_search", "outlet_editor_candidates", "salesperson_search",
+    "salesperson_history", "structure_load", "structure_export",
+    "pending_changes", "panel_search", "tp_queue", "tp_search", "person_id_preview",
+}
+
+
+class ActionBusy(Exception):
+    """A normal scheduling conflict, separate from processing failures."""
 
 
 class DatabaseWorker:
@@ -118,8 +166,32 @@ class DatabaseWorker:
         with self.lock:
             if self.model.get("closing") and name != "shutdown":
                 raise ValueError("Aplikasi sedang ditutup.")
+            if not self.thread.is_alive():
+                raise RuntimeError(self.model.get("error") or "Buka ulang aplikasi.")
+            if name not in READ_ACTIONS and (
+                self.model["busy"] or self.model["status"] == "STARTING"
+            ):
+                raise ActionBusy(self.model.get("activity") or "Menyiapkan aplikasi")
+            if name in BUSY_ACTIONS:
+                self.activity_started = time.monotonic()
+                self.model.update(busy=True, activity=BUSY_ACTIONS[name])
+                if name in ("run", "regenerate_reports"):
+                    self.model.pop("error", None)
+                    self.model.pop("background_error", None)
             self.tasks.put((name, payload or {}, future))
         return future
+
+    def wait_for_action(self, name, data):
+        # A handler timeout cannot cancel a running SQL transaction. Keep the
+        # original request attached to its result, including a late failure.
+        if not self.thread.is_alive():
+            raise RuntimeError(self.snapshot().get("error") or "Koneksi database berhenti. Buka ulang aplikasi.")
+        future = self.submit_action(name, data)
+        while not future.done():
+            concurrent.futures.wait([future], timeout=2)
+            if not self.thread.is_alive() and not future.done():
+                raise RuntimeError("Proses database berhenti. Periksa riwayat sebelum mencoba lagi.")
+        return future.result()
 
     def close_for_shutdown(self, timeout=30):
         """Drain queued actions and release MySQL before stopping HTTP.
@@ -185,8 +257,6 @@ class DatabaseWorker:
                             future.set_result(True)
                         break
                     if name == "run":
-                        with self.lock:
-                            self.model["busy"] = True
                         engine.run_until_manual_input_or_completion(
                             ProcessingPeriod(
                                 int(data["year"]),
@@ -197,8 +267,6 @@ class DatabaseWorker:
                         self.publish_database_summary(engine)
                         result = True
                     elif name == "customer_details_preview":
-                        with self.lock:
-                            self.model["busy"] = True
                         import base64
                         from customer_details import stage_customer_details
 
@@ -215,8 +283,6 @@ class DatabaseWorker:
                     elif name == "customer_details_import":
                         from customer_details import publish_customer_details
 
-                        with self.lock:
-                            self.model["busy"] = True
                         result = publish_customer_details(engine, data["upload_id"])
                         with self.lock:
                             self.model.pop("error", None)
@@ -232,8 +298,6 @@ class DatabaseWorker:
                     elif name == "csv_import":
                         from distributor_csv import publish_distributor_upload
 
-                        with self.lock:
-                            self.model["busy"] = True
                         result = publish_distributor_upload(engine, data["upload_id"])
                         self.publish_database_summary(engine)
                     elif name == "import_apl":
@@ -283,6 +347,10 @@ class DatabaseWorker:
                             result = engine.search_salesperson_directory(
                                 data.get("role"), data.get("search", "")
                             )
+                    elif name in ("person_id_preview", "person_id_confirm"):
+                        from salesperson_id_change import change_salesperson_id
+
+                        result = change_salesperson_id(engine, data, confirm=name == "person_id_confirm")
                     elif name == "salesperson_save":
                         result = engine.save_salesperson_name(
                             data["year"],
@@ -301,6 +369,23 @@ class DatabaseWorker:
                             data.get("search", ""),
                             data.get("page", 1),
                         )
+                    elif name == "master_list":
+                        from master_data import master_rows
+
+                        result = master_rows(engine.database.raw.cursor(), data["kind"])
+                    elif name == "master_save":
+                        from master_data import save_master
+
+                        result = save_master(engine, data)
+                    elif name == "sales_summary":
+                        from sales_summary import sales_summary
+
+                        result = sales_summary(engine.database.raw.cursor(), data)
+                    elif name == "structure_export":
+                        from structure_export import export_monthly_structure
+
+                        with engine.exclusive_processing_lease():
+                            result = export_monthly_structure(engine, data["year"], data["month"])
                     elif name == "structure_load":
                         with engine.exclusive_processing_lease():
                             result = engine.load_monthly_structure(
@@ -317,6 +402,8 @@ class DatabaseWorker:
                             data.get("reason", ""),
                             data.get("version"),
                         )
+                    elif name == "pending_changes":
+                        result = engine.pending_report_changes(data["year"], data["month"])
                     elif name == "panel_search":
                         result = engine.search_panel_sales(
                             data.get("field", "outlet"), data.get("search", "")
@@ -337,10 +424,7 @@ class DatabaseWorker:
                         result = engine.save_manual_tp_assignment(
                             data["assignment_key"], data["hierarchy_key"]
                         )
-                        self.publish_database_summary(engine)
                     elif name == "regenerate_reports":
-                        with self.lock:
-                            self.model["busy"] = True
                         engine.regenerate_reports_after_tp_assignment()
                         self.publish_database_summary(engine)
                         result = True
@@ -402,22 +486,23 @@ class DatabaseWorker:
                             data["company"], data["distributor"], data["code"]
                         )
                         self.publish_database_summary(engine)
-                    elif name == "open_output":
-                        folder = engine.get_saved_processing_period().output_folder
-                        folder.mkdir(exist_ok=True, parents=True)
-                        os.startfile(folder)
-                        result = True
                     else:
                         raise ValueError("Perintah tidak dikenal.")
+                    self.finish_action(name)
                     future.set_result(result)
                 except Exception as error:
                     detail = readable_error(error)
                     # This card displays validation errors beside its form.
                     # A missing reason/stale edit must not replace the last
                     # completed sales run's progress with a persistent error.
-                    if not name.startswith("outlet_tp_"):
+                    if not name.startswith("outlet_tp_") and name not in ("tp_save", "master_list", "master_save", "sales_summary"):
                         with self.lock:
                             self.model.update({"error": detail, "detail": detail})
+                            if name in ("run", "regenerate_reports"):
+                                self.model["background_error"] = {
+                                    "id": secrets.token_hex(8),
+                                    "traceback": traceback.format_exc(),
+                                }
                     if name in ("run", "regenerate_reports"):
                         try:
                             self.publish_database_summary(engine)
@@ -431,30 +516,42 @@ class DatabaseWorker:
                         + traceback.format_exc()
                         + "\n"
                     )
-                    future.set_exception(RuntimeError(detail))
-                finally:
-                    with self.lock:
-                        self.model["busy"] = False
+                    self.finish_action(name)
+                    future.set_exception(error)
         except Exception as error:
             with self.lock:
-                self.model.update({"status": "FAILED", "error": readable_error(error)})
+                self.model.update(status="FAILED", busy=False, activity=None, error=readable_error(error),
+                                  background_error={"id": secrets.token_hex(8),
+                                                    "traceback": traceback.format_exc()})
             self.ready.set()
         finally:
             pass
 
+    def finish_action(self, name):
+        # A search finishing ahead of a queued report must not clear its busy flag.
+        if name in BUSY_ACTIONS:
+            with self.lock:
+                self.model.update(busy=False, activity=None)
+
     def snapshot(self):
         with self.lock:
-            return dict(self.model)
+            state = dict(self.model)
+            if state.get("activity"):
+                state["elapsed_seconds"] = int(time.monotonic() - self.activity_started)
+            return state
 
 
 def start_local_dashboard(database_path, open_browser=True, port=0):
     import socket
+
     # Windows SO_REUSEADDR can otherwise allow two application versions to
     # serve the same port. Reuse an existing dashboard before starting a worker.
     if port:
         try:
-            with socket.create_connection(('127.0.0.1',port),timeout=1):
-                if open_browser:webbrowser.open(f'http://127.0.0.1:{port}/')
+            with socket.create_connection(("127.0.0.1", port), timeout=1):
+                print(f"Dashboard sudah berjalan: http://127.0.0.1:{port}/", flush=True)
+                if open_browser:
+                    webbrowser.open(f"http://127.0.0.1:{port}/")
                 return
         except OSError:
             pass
@@ -478,18 +575,32 @@ def start_local_dashboard(database_path, open_browser=True, port=0):
         def log_message(self, *args):
             pass
 
+        def handle_one_request(self):
+            try:
+                super().handle_one_request()
+            except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+                # A tab can disappear during a status poll or static file read.
+                self.close_connection = True
+
         def send_json(self, value, status=200):
             body = json.dumps(value, default=serialize_local_value).encode()
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+            except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+                # The client is gone. Never attempt a second HTTP response.
+                self.close_connection = True
 
         def do_GET(self):
             if self.path in (
                 "/dashboard.css",
                 "/dashboard.js",
+                "/api-client.js",
+                "/management.js",
+                "/management.css",
                 "/structure.js",
                 "/outlet-matching.js",
                 "/outlet-tp.js",
@@ -516,11 +627,16 @@ def start_local_dashboard(database_path, open_browser=True, port=0):
                 "/structure",
                 "/outlet-matching",
                 "/history",
+                "/products", "/branches", "/reports", "/performance",
             ):
                 filename = {
                     "/structure": "structure.html",
                     "/outlet-matching": "outlet-matching.html",
                     "/history": "history.html",
+                    "/products": "management.html",
+                    "/branches": "management.html",
+                    "/reports": "management.html",
+                    "/performance": "management.html",
                 }.get(self.path.split("?")[0], "dashboard.html")
                 page = (
                     (assets / filename)
@@ -537,7 +653,10 @@ def start_local_dashboard(database_path, open_browser=True, port=0):
                 self.end_headers()
                 self.wfile.write(page)
             elif self.path == "/api/status":
-                self.send_json(worker.snapshot())
+                state = worker.snapshot()
+                if self.headers.get("X-Local-Token") != token:
+                    state.pop("background_error", None)
+                self.send_json(state)
             else:
                 self.send_json({"error": "Not found"}, 404)
 
@@ -588,18 +707,13 @@ def start_local_dashboard(database_path, open_browser=True, port=0):
                         store.close()
                 if worker.snapshot().get("closing") and action != "shutdown":
                     raise ValueError("Aplikasi sedang ditutup.")
+                if action == "open_output":
+                    # Keep filesystem actions outside the database queue and
+                    # its busy guard, including while MySQL is unavailable.
+                    return self.send_json(
+                        open_output_folder(database_path, data, worker.snapshot())
+                    )
                 if action in ("run", "regenerate_reports"):
-                    with worker.lock:
-                        if (
-                            worker.model["busy"]
-                            or worker.model.get("closing")
-                            or worker.model["status"] == "STARTING"
-                        ):
-                            raise ValueError(
-                                "Proses masih berjalan atau aplikasi sedang ditutup."
-                            )
-                        worker.model["busy"] = True
-                        worker.model.pop("error", None)
                     worker.submit_action(action, data)
                     return self.send_json({"accepted": True}, 202)
                 if action == "shutdown":
@@ -612,7 +726,6 @@ def start_local_dashboard(database_path, open_browser=True, port=0):
                     "search",
                     "match",
                     "new_outlet",
-                    "open_output",
                     "tender",
                     "import_apl",
                     "customer_details_preview",
@@ -628,10 +741,15 @@ def start_local_dashboard(database_path, open_browser=True, port=0):
                     "outlet_editor_candidates",
                     "outlet_editor_save",
                     "salesperson_search",
+                    "person_id_preview",
+                    "person_id_confirm",
                     "salesperson_save",
                     "salesperson_history",
+                    "master_list", "master_save", "sales_summary",
+                    "structure_export",
                     "structure_load",
                     "structure_save",
+                    "pending_changes",
                     "panel_search",
                     "panel_save",
                     "tp_queue",
@@ -639,27 +757,20 @@ def start_local_dashboard(database_path, open_browser=True, port=0):
                     "tp_save",
                 ):
                     raise ValueError("Perintah tidak dikenal.")
-                if worker.snapshot()["busy"]:
-                    raise ValueError("Tunggu proses berjalan selesai.")
-                self.send_json(
-                    worker.submit_action(action, data).result(
-                        timeout=(
-                            180
-                            if action
-                            in ("customer_details_preview", "customer_details_import")
-                            else 40
-                        )
-                    )
-                )
+                self.send_json(worker.wait_for_action(action, data))
+            except ActionBusy as busy:
+                self.send_json({"error": f"{busy}. Coba lagi setelah proses selesai."}, 409)
             except Exception as error:
-                self.send_json({"error": readable_error(error)}, 400)
+                self.send_json({"error": readable_error(error), "traceback": traceback.format_exc()}, 400)
 
     class ExclusiveDashboardServer(http.server.ThreadingHTTPServer):
-        allow_reuse_address=False
+        allow_reuse_address = False
+
         def server_bind(self):
-            if os.name=='nt':
-                self.socket.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+            if os.name == "nt":
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             super().server_bind()
+
     server = ExclusiveDashboardServer(("127.0.0.1", port), RequestHandler)
     url = f"http://127.0.0.1:{server.server_port}/"
     # Persist only a local address/token for automated verification of this app;
@@ -668,6 +779,13 @@ def start_local_dashboard(database_path, open_browser=True, port=0):
     info.write_text(
         json.dumps({"url": url, "pid": os.getpid(), "python": sys.version.split()[0]})
     )
+    print(f"Dashboard: {url}", flush=True)
+    print(
+        "Biarkan jendela ini terbuka. Gunakan Tutup aplikasi pada dashboard untuk keluar.",
+        flush=True,
+    )
+    if worker.snapshot().get("error"):
+        print("Database: " + worker.snapshot()["error"], flush=True)
     if open_browser:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     try:
@@ -697,9 +815,25 @@ def main():
     try:
         start_local_dashboard(path, not args.no_browser, args.port)
     except Exception as error:
-        import ctypes
+        # Console launchers must show failures and return a failing exit code.
+        # Preserve a traceback for installations launched without a console.
+        log = base / "Logs"
+        log.mkdir(exist_ok=True)
+        with (log / "python_errors.log").open("a", encoding="utf-8") as output:
+            output.write(
+                dt.datetime.now().isoformat() + " " + traceback.format_exc() + "\n"
+            )
+        if sys.stderr is not None:
+            print(
+                "Dashboard gagal dibuka: " + readable_error(error),
+                file=sys.stderr,
+                flush=True,
+            )
+        elif os.name == "nt":
+            import ctypes
 
-        ctypes.windll.user32.MessageBoxW(0, str(error), "Sales Quantum V2", 0x10)
+            ctypes.windll.user32.MessageBoxW(0, str(error), "Sales Quantum V2", 0x10)
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

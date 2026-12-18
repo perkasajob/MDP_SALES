@@ -28,6 +28,18 @@ def search_pattern(text):
     )
 
 
+def outlet_search_filter(search, columns):
+    """Each word may occur in a different field, in any order."""
+    terms = str(search or "")[:200].split()
+    if not terms:
+        return "1=1", []
+    # Columns are fixed expressions provided by the caller. Only values
+    # entered by users are bound as parameters, including literal % and _.
+    clause = " OR ".join(f"LOWER({column}) LIKE LOWER(?) ESCAPE '!'" for column in columns)
+    where = " AND ".join(f"({clause})" for term in terms)
+    return where, [search_pattern(term) for term in terms for column in columns]
+
+
 class OutletMatchingEditorMixin:
     def ensure_outlet_editor_indexes(self):
         """Non-unique indexes speed joins without rejecting historical records."""
@@ -68,7 +80,9 @@ class OutletMatchingEditorMixin:
 
         self.ensure_outlet_editor_indexes()
         condition = ""
-        params = [search_pattern(search)] * 3
+        match, params = outlet_search_filter(
+            search, ("m.kode", "m.nama", "m.keterangan", "o.nama", "o.alamat_ktr")
+        )
         if company not in (None, ""):
             condition = " AND m.comid=?"
             params.append(exact_identifier(company))
@@ -76,7 +90,8 @@ class OutletMatchingEditorMixin:
             """SELECT m.*,o.nama AS current_name,o.alamat_ktr AS current_address
             FROM pj_d_sales_matching_outlet m LEFT JOIN pj_d_sales_outlet o
             ON m.comid=o.comid AND m.id=o.outid
-            WHERE (m.kode LIKE ? ESCAPE '!' OR m.nama LIKE ? ESCAPE '!' OR o.nama LIKE ? ESCAPE '!')"""
+            WHERE """
+            + match
             + condition
             + " ORDER BY m.nama,m.comid,m.disid,m.kode LIMIT 101",
             *params,
@@ -97,13 +112,14 @@ class OutletMatchingEditorMixin:
 
         self.ensure_outlet_editor_indexes()
         company = exact_identifier(company)
+        match, params = outlet_search_filter(
+            search, ("nama", "alamat_ktr", "CAST(outid AS CHAR)")
+        )
         cursor = self.shared.connection.cursor().execute(
-            """SELECT comid,outid,nama,alamat_ktr,kodepos,kabupaten
-            FROM pj_d_sales_outlet WHERE comid=? AND
-            (nama LIKE ? ESCAPE '!' OR alamat_ktr LIKE ? ESCAPE '!' OR CAST(outid AS CHAR) LIKE ? ESCAPE '!')
+            f"""SELECT comid,outid,nama,alamat_ktr,kodepos,kabupaten
+            FROM pj_d_sales_outlet WHERE comid=? AND {match}
             ORDER BY nama,outid LIMIT 101""",
-            company,
-            *([search_pattern(search)] * 3),
+            company, *params,
         )
         rows = query_rows(cursor)
         return {"rows": rows[:100], "more": len(rows) > 100}

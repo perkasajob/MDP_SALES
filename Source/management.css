@@ -1,0 +1,29 @@
+[hidden] { display: none !important; }
+.toolbar, #metrics { display:flex; gap:12px; flex-wrap:wrap; align-items:end; }
+.toolbar label { margin:0; }
+.toolbar input, .toolbar select { margin-top:6px; }
+#controls label { flex:1; }
+#filters input { max-width:120px; }
+#status, #hint { color:#425f62; line-height:1.5; }
+#error, #status.failed { color:#a32823; }
+#metrics > div { flex:1; background:#eaf4f1; padding:16px; border-radius:10px; font-size:13px; }
+#metrics strong { display:block; margin-top:8px; font-size:19px; }
+#tabs { margin:18px 0; }
+.scroll-table { overflow:auto; }
+table { width:100%; border-collapse:collapse; font-size:14px; }
+th,td { text-align:left; padding:11px 10px; border-bottom:1px solid #e0eae7; }
+th { background:#eff5f3; }
+tr:hover { background:#f7faf9; }
+td:last-child { white-space:nowrap; }
+td button { padding:7px 10px; margin-right:5px; }
+.numeric { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.danger { color:#983b2b; background:#fff1ec; }
+.pager { justify-content:center; align-items:center; margin-top:18px; }
+dialog { width:min(740px,95vw); max-height:90vh; border:0; border-radius:16px; padding:26px; color:inherit; }
+dialog::backdrop { background:#102f3566; }
+#inputs { display:grid; grid-template-columns:repeat(auto-fit,minmax(195px,1fr)); gap:10px; }
+dialog input { margin-top:6px; }
+input:read-only { background:#edf3f1; }
+@media(max-width:620px) { main { padding:0 10px; } .card { padding:14px; } .intro { flex-wrap:wrap; } }
+
+#performanceTools { margin-bottom:16px; } #performanceTools label:first-child { flex:1; min-width:200px; } #performanceTools:not([hidden]) + .scroll-table td:first-child { min-width:235px; }

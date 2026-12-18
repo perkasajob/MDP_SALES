@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="local-token" content="__TOKEN__">
+  <title>Sales Quantum V2</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <link rel="stylesheet" href="/management.css">
+  <script src="/api-client.js" defer></script>
+  <script src="/management.js" defer></script>
+</head>
+<body>
+  <nav class="page-menu" aria-label="Navigasi utama">
+    <a href="/">Dashboard</a><a href="/structure">Struktur salesperson</a>
+    <a href="/outlet-matching">Edit Outlet Matching</a><a href="/history">History / log</a>
+    <a href="/products">Master produk</a><a href="/branches">Cabang distributor</a>
+    <a href="/reports">Ringkasan penjualan</a>
+      <a href="/performance">Kinerja TP &amp; outlet</a>
+  </nav>
+  <main>
+    <div class="intro"><h1 id="title"></h1><button id="add" hidden>Tambah</button></div>
+    <section class="card">
+      <div id="controls" class="toolbar" hidden>
+        <label>Cari<input type="search" id="search" autocomplete="off"></label>
+        <button class="secondary" id="reload">Muat ulang</button>
+      </div>
+      <form id="filters" class="toolbar" hidden>
+        <label>Jenis laporan<select id="mode"><option value="month">Bulanan</option><option value="year">Tahunan</option></select></label>
+        <label>Tahun<input id="year" type="number" min="1900" max="9999" required></label>
+        <label id="monthLabel">Bulan<select id="month"></select></label>
+        <button id="generate">Buat ringkasan</button>
+        <button id="download" type="button" class="secondary" disabled>Unduh Excel</button>
+      </form>
+      <p id="status" role="status"></p>
+      <div id="metrics"></div>
+      <div id="tabs" class="toolbar"></div>
+      <div id="performanceTools" class="toolbar" hidden>
+        <label>Cari nama atau ID<input id="findPerformance" type="search"></label>
+        <label>Urutkan menurut<select id="rankMetric"></select></label>
+        <label>Urutan<select id="direction"><option value="desc">Tertinggi</option><option value="asc">Terendah</option></select></label>
+      </div>
+      <div class="scroll-table"><table><thead id="head"></thead><tbody id="body"></tbody></table></div>
+      <div class="toolbar pager">
+        <button id="prev" class="secondary">Sebelumnya</button>
+        <span id="page"></span><button id="next" class="secondary">Berikutnya</button>
+      </div>
+    </section>
+  </main>
+  <dialog id="dialog">
+    <form id="edit">
+      <h2 id="editTitle"></h2>
+      <div id="inputs"></div>
+      <p id="hint"></p>
+      <label>Alasan perubahan<input id="reason" required maxlength="500"></label>
+      <p id="error" role="alert"></p>
+      <div class="toolbar">
+        <button type="submit" id="save">Simpan</button>
+        <button type="button" id="cancel" class="secondary">Batal</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

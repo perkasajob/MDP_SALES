@@ -53,7 +53,7 @@ class SharedStore:
             socket.gethostname(),
         )
 
-    def open_connection(self, timeout=60):
+    def open_connection(self, timeout=None):
         config = self.database_settings
         connection = Connection(
             pymysql.connect(
@@ -65,9 +65,9 @@ class SharedStore:
                 charset="utf8mb4",
                 collation="utf8mb4_unicode_ci",
                 autocommit=True,
-                connect_timeout=min(timeout, 20),
-                read_timeout=timeout,
-                write_timeout=timeout,
+                connect_timeout=min(timeout or 20, 20),
+                read_timeout=timeout or 180,
+                write_timeout=timeout or 60,
             )
         )
         connection.autocommit = True

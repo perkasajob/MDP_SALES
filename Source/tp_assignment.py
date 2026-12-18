@@ -110,17 +110,147 @@ class TPAssignmentMixin:
         ):
             raise ValueError("Tidak ada laporan tersimpan untuk periode yang dipilih.")
 
+    def ensure_pending_changes_table(self):
+        """Create once, before opening a transaction. MySQL DDL commits implicitly."""
+        if getattr(self, "_pending_table_ready", False):
+            return
+        self.shared.connection.cursor().execute("""
+            CREATE TABLE IF NOT EXISTS pj_report_pending (
+                tahun INT NOT NULL, bulan INT NOT NULL, kind VARCHAR(10) NOT NULL,
+                decision_key CHAR(64) NOT NULL, description TEXT NOT NULL,
+                applied_run VARCHAR(64) NULL,
+                created DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+                modified DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+                    ON UPDATE CURRENT_TIMESTAMP(6),
+                PRIMARY KEY(tahun,bulan,kind,decision_key)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        """)
+        self._pending_table_ready = True
+
+    def record_pending_change(self, kind, key, description):
+        # Re-editing a line replaces its pending choice, even after a failed export.
+        self.shared.connection.cursor().execute(
+            """
+            INSERT INTO pj_report_pending(tahun,bulan,kind,decision_key,description)
+            VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE
+            description=VALUES(description), applied_run=NULL, modified=CURRENT_TIMESTAMP(6)
+        """,
+            self.period.year,
+            self.period.month,
+            kind,
+            key,
+            description,
+        )
+
+    def pending_report_changes(self, year, month):
+        self.ensure_pending_changes_table()
+        rows = (
+            self.shared.connection.cursor()
+            .execute(
+                """
+            SELECT kind,decision_key,description FROM pj_report_pending
+            WHERE tahun=? AND bulan=? ORDER BY modified DESC,decision_key
+        """,
+                int(year),
+                int(month),
+            )
+            .fetchall()
+        )
+        return [
+            {"kind": kind, "key": key, "description": label}
+            for kind, key, label in rows
+        ]
+
+    def mark_applied_changes(self, panel_keys):
+        """Stage acknowledgements at step 358. Publication clears only this run's keys."""
+        pending = self.pending_report_changes(self.period.year, self.period.month)
+        if not pending:
+            return
+        applied = {"PANEL": panel_keys, "TP": set()}
+        if any(item["kind"] == "TP" for item in pending):
+            rows = self.read_rows(
+                "SELECT DISTINCT tahun,bulan,comid,disid,outid,TPID FROM ["
+                + REPORT_TABLE
+                + "] WHERE tahun=[pYear] AND bulan=[pMonth]"
+            )
+            missing = set()
+            for row in rows:
+                key, _ = outlet_assignment_identity(row)
+                if row["TPID"]:
+                    applied["TP"].add(key)
+                else:
+                    missing.add(key)
+            applied["TP"] -= missing
+        with self.local_transaction():
+            cursor = self.shared.connection.cursor()
+            for item in pending:
+                run = (
+                    self.database.namespace
+                    if item["key"] in applied[item["kind"]]
+                    else None
+                )
+                cursor.execute(
+                    """
+                    UPDATE pj_report_pending SET applied_run=?
+                    WHERE tahun=? AND bulan=? AND kind=? AND decision_key=?
+                """,
+                    run,
+                    self.period.year,
+                    self.period.month,
+                    item["kind"],
+                    item["key"],
+                )
+
     def list_report_rows_without_tp(self):
         """Find outlets with missing TP and count all unassigned sales lines."""
         if REPORT_TABLE not in {t.Name for t in self.database.TableDefs}:
             return []
         rows = self.read_rows(
-            "SELECT * FROM [" + REPORT_TABLE + "] WHERE (TPID=0 OR TPID Is Null) "
+            "SELECT tahun,bulan,comid,disid,outid,outlet,alamat,distributor,divisi_desc "
+            "FROM [" + REPORT_TABLE + "] WHERE (TPID=0 OR TPID Is Null) "
             "AND tahun=[pYear] AND bulan=[pMonth]"
         )
+        # The published rows remain unchanged. Hide only valid saved mappings.
+        # Clearing a mapping in the outlet editor makes that outlet selectable again.
+        pending = {
+            item["key"]
+            for item in self.pending_report_changes(self.period.year, self.period.month)
+            if item["kind"] == "TP"
+        }
+        mapped = set()
+        if pending:
+            from relational_store import identifier
+
+            structure = identifier(self.database.resolve("D_database_ql_tblstruktur"))
+            report = identifier(self.database.resolve(REPORT_TABLE))
+            mapped = {
+                (int(c), int(o), str(d or "").strip())
+                for c, o, d in self.shared.connection.cursor()
+                .execute(
+                    f"""SELECT DISTINCT r.comid,r.outid,r.divisi_desc FROM {report} r
+                    JOIN pj_outlet_tp m ON m.comid=r.comid AND m.outid=r.outid
+                     AND TRIM(m.division) COLLATE utf8mb4_unicode_ci=TRIM(r.divisi_desc) COLLATE utf8mb4_unicode_ci
+                    JOIN pj_salesperson_directory p ON p.role='MR' AND p.person_id=m.tpid
+                    JOIN {structure} s ON s.MRID=m.tpid
+                    WHERE r.tahun=? AND r.bulan=? AND (r.TPID=0 OR r.TPID IS NULL)""",
+                    self.period.year,
+                    self.period.month,
+                )
+                .fetchall()
+            }
         groups = {}
         for row in rows:
             key, identity = outlet_assignment_identity(row)
+            if (
+                key in pending
+                and (
+                    int(row["comid"]),
+                    int(row["outid"]),
+                    str(row["divisi_desc"] or "").strip(),
+                )
+                in mapped
+            ):
+                continue
             if key not in groups:
                 groups[key] = {
                     **identity,
@@ -264,29 +394,36 @@ class TPAssignmentMixin:
                 raise ValueError(
                     "Baris atau TP tidak tersedia lagi. Muat ulang dan pilih kembali."
                 )
+            if (
+                not self.shared.connection.cursor()
+                .execute(
+                    "SELECT 1 FROM pj_salesperson_directory WHERE role='MR' AND person_id=?",
+                    int(hierarchy["MRID"]),
+                )
+                .fetchone()
+            ):
+                raise ValueError("TP belum terdaftar di direktori salesperson.")
             decision = {
                 "key": source["key"],
                 "identity": {k: source[k] for k in KEY_FIELDS},
                 "tpid": int(hierarchy["MRID"]),
                 "hierarchy_key": hierarchy_key,
             }
-            # Persist first. If a local update fails, regeneration safely replays
-            # the saved decision. No distributed financial transaction is needed.
-            if self.shared:
-                self.save_direct_outlet_tp_for_blank(source, hierarchy)
-            self.store_tp_assignment(decision)
-            self.database.ensure_unpublished_workspace()
+            self.ensure_direct_outlet_tp_table()
+            self.ensure_shared_tp_assignment_table()
+            self.ensure_pending_changes_table()
             with self.local_transaction():
-                changed = self.apply_one_tp_assignment(decision, hierarchy)
-            self.write_workflow_log(
-                "TP_ASSIGNMENT", json.dumps(decision, ensure_ascii=False)
-            )
-            return {
-                "rows_updated": changed,
-                "remaining_rows": sum(
-                    r["rows"] for r in self.list_report_rows_without_tp()
-                ),
-            }
+                self.save_direct_outlet_tp_for_blank(source, hierarchy)
+                self.store_tp_assignment(decision)
+                self.record_pending_change(
+                    "TP",
+                    assignment_key,
+                    f"{source['outlet']} ({source['outid']}) → {hierarchy['MRNAME']} ({decision['tpid']})",
+                )
+                self.write_workflow_log(
+                    "TP_ASSIGNMENT", json.dumps(decision, ensure_ascii=False)
+                )
+            return {"rows_saved": source["rows"]}
 
     def regenerate_reports_after_tp_assignment(self):
         """Re-export reports and rerun MKTQL/ERP without re-importing raw sales.
@@ -297,7 +434,7 @@ class TPAssignmentMixin:
         """
         with self.exclusive_processing_lease():
             self.require_completed_report_for_tp_changes()
-            self.database.ensure_unpublished_workspace()
+            self.database.ensure_unpublished_workspace(regeneration=True)
             self.update_processing_state(
                 next_step=358,
                 status="REGENERATING",
